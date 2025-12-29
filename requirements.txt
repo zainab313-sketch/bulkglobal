@@ -1,0 +1,11 @@
+customtkinter
+tk
+pandas
+openpyxl
+selenium
+webdriver-manager
+urllib3
+
+
+### for dwonloading these write 
+# pip install -r requirements.txt
