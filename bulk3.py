@@ -5,7 +5,7 @@ No API keys required.
 """
 
 import time
-import urllib.parse
+# import urllib.parse
 import pandas as pd
 from selenium import webdriver
 from selenium.webdriver.common.by import By
@@ -35,17 +35,17 @@ def clean_phone(phone) -> str:
         phone = phone[:-2]
     return "".join(ch for ch in phone if ch.isdigit())
 
-def normalize_contacts(contact: str) -> str:
-    contact = contact.strip().replace(" ", "").replace("-", "")
-    if contact.startswith("92") and len(contact) == 12:
-        return contact
-    if contact.startswith("03") and len(contact) == 11:
-        return "92" + contact[1:]
-    if contact.startswith("0") and len(contact) >= 10:
-        return "92" + contact[1:]
-    if contact.startswith("3") and len(contact) == 10:
-        return "92" + contact
-    return contact
+# def normalize_contacts(contact: str) -> str:
+#     contact = contact.strip().replace(" ", "").replace("-", "")
+#     if contact.startswith("92") and len(contact) == 12:
+#         return contact
+#     if contact.startswith("03") and len(contact) == 11:
+#         return "92" + contact[1:]
+#     if contact.startswith("0") and len(contact) >= 10:
+#         return "92" + contact[1:]
+#     if contact.startswith("3") and len(contact) == 10:
+#         return "92" + contact
+#     return contact
 
 def build_message(row):
     """Return message text with optional {name} replacement"""
