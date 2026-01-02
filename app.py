@@ -1,9 +1,10 @@
 import customtkinter as ctk
 import tkinter as tk
 from tkinter import filedialog
+# from numpy import number
 import pandas as pd
 import time
-import urllib.parse
+# import urllib.parse
 import threading
 
 from selenium import webdriver
@@ -17,6 +18,19 @@ from webdriver_manager.chrome import ChromeDriverManager
 import sqlite3
 import datetime
 
+
+# ========Country code========
+
+COUNTRY_CODES = {
+    "Pakistan (+92)": "+92",
+    "India (+91)": "+91",
+    "United States (+1)": "+1",
+    "United Kingdom (+44)": "+44",
+    "UAE (+971)": "+971",
+    "Saudi Arabia (+966)": "+966",
+    "Other (Custom)": ""
+}
+
 # ===== Glass Theme Colors =====
 GLASS_BG = "#96608c"
 GLASS_CARD = "#a690b4"
@@ -25,41 +39,11 @@ GLASS_BORDER = "#4b3d57"
 PRIMARY = "#4C5E74"          # WhatsApp green
 PRIMARY_HOVER = "#519be1"
 
-TEXT_MAIN = "#1e1e1e"
+TEXT_MAIN = "#0E0D0D"
 TEXT_MUTED = "#6b7280"
 
 SUCCESS = "#4CAF50"
 ERROR = "#E53935"
-
-# ---------------- Driver ----------------
-def init_driver():
-    options = webdriver.ChromeOptions()
-    # options.add_argument(r"--user-data-dir=C:\chrome-whatsapp-profile")
-    options.add_argument(r"--user-data-dir=C:\chrome-whatsapp-profile-selenium")
-
-    options.add_argument("--start-maximized")
-    options.add_experimental_option("excludeSwitches", ["enable-automation"])
-    options.add_experimental_option("useAutomationExtension", False)
-    options.binary_location = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
-
-    
-
-    try:
-       driver = webdriver.Chrome(service=Service(ChromeDriverManager().install()), options=options)
-       driver.get("https://web.whatsapp.com")
-       return driver
-    except Exception as e:
-        print("[ERROR] Failed to start Chrome:", e)
-        return None
-
-def wait_for_login(driver, timeout=60):
-    try:
-        WebDriverWait(driver, timeout).until(
-            EC.presence_of_element_located((By.XPATH, "//div[@contenteditable='true']"))
-        )
-        return True
-    except:
-        return False
 
 # ---------------- Database ----------------
 DB_FILE = "whatsapp_contacts.db"
@@ -98,6 +82,56 @@ def update_status(phone, status):
     conn.commit()
     conn.close()
 
+def already_sent(phone):
+    conn = sqlite3.connect(DB_FILE)
+    c = conn.cursor()
+    c.execute("SELECT status FROM contacts WHERE phone=?", (phone,))
+    r = c.fetchone()
+    conn.close()
+    return r and r[0] == "Sent"
+
+
+# ---------------- Driver ----------------
+def init_driver():
+    options = webdriver.ChromeOptions()
+    options.add_argument("--disable-notifications")
+    options.add_argument("--start-maximized")
+    options.add_argument("--disable-infobars")
+    options.add_argument("--disable-extensions")
+
+    return webdriver.Chrome(
+        service=Service(ChromeDriverManager().install()),
+        options=options
+    )
+# def init_driver():
+#     options = webdriver.ChromeOptions()
+#     # options.add_argument(r"--user-data-dir=C:\chrome-whatsapp-profile")
+#     options.add_argument(r"--user-data-dir=C:\chrome-whatsapp-profile-selenium")
+
+#     options.add_argument("--start-maximized")
+#     options.add_experimental_option("excludeSwitches", ["enable-automation"])
+#     options.add_experimental_option("useAutomationExtension", False)
+#     options.binary_location = r"C:\Program Files\Google\Chrome\Application\chrome.exe"
+
+    
+
+    # try:
+    #    driver = webdriver.Chrome(service=Service(ChromeDriverManager().install()), options=options)
+    #    driver.get("https://web.whatsapp.com")
+    #    return driver
+    # except Exception as e:
+    #     print("[ERROR] Failed to start Chrome:", e)
+    #     return None
+
+def wait_for_login(driver, timeout=60):
+    try:
+        WebDriverWait(driver, timeout).until(
+            EC.presence_of_element_located((By.XPATH, "//div[@contenteditable='true']"))
+        )
+        return True
+    except:
+        return False
+
 # ---------------- Phone cleaning ----------------
 
 def clean_phone(phone) -> str:
@@ -117,19 +151,94 @@ def clean_phone(phone) -> str:
     return phone
 
 
+def normalize_contacts(number, country_code):
+    if not number:
+        return ""
+
+    number = number.lstrip("0")
+
+    if country_code:
+        cc = country_code.replace("+", "")
+        if not number.startswith(cc):
+            number = cc + number
+
+    return number
 
 
-def normalize_contacts(contact: str) -> str:
-    contact = contact.strip().replace(" ", "").replace("-", "")
-    if contact.startswith("92") and len(contact) == 12:
-        return contact
-    if contact.startswith("03") and len(contact) == 11:
-        return "92" + contact[1:]
-    if contact.startswith("0") and len(contact) >= 10:
-        return "92" + contact[1:]
-    if contact.startswith("3") and len(contact) == 10:
-        return "92" + contact
-    return contact
+# def normalize_contacts(contacts: str, country_code: str) -> str:
+#     contacts = "".join(filter(str.isdigit, contacts))
+
+#     if not contacts:
+#         return ""
+
+#     country_digits = country_code.replace("+", "")
+
+#     # already correct
+#     if contacts.startswith(country_digits):
+#         return contacts
+
+#     # remove leading zero
+#     if contacts.startswith("0"):
+#         contacts = contacts[1:]
+
+#     return country_digits + contacts
+
+
+
+# def normalize_contacts(contact: str) -> str:
+#     contact = contact.strip().replace(" ", "").replace("-", "")
+#     if contact.startswith("92") and len(contact) == 12:
+#         return contact
+#     if contact.startswith("03") and len(contact) == 11:
+#         return "92" + contact[1:]
+#     if contact.startswith("0") and len(contact) >= 10:
+#         return "92" + contact[1:]
+#     if contact.startswith("3") and len(contact) == 10:
+#         return "92" + contact
+#     return contact
+
+#================ Popup Handling ==================
+def auto_close_invalid_popup(driver, timeout=0.2):
+    """
+    Auto-close 'OK' popup immediately if it appears.
+    """
+    try:
+        end_time = time.time() + timeout
+        while time.time() < end_time:
+            closed = driver.execute_script("""
+                const buttons = document.querySelectorAll("div[role='button']");
+                for (let btn of buttons) {
+                    if (btn.innerText.trim().toLowerCase() === "ok") {
+                        btn.click();
+                        return true;
+                    }
+                }
+                return false;
+            """)
+            if closed:
+                return True
+            time.sleep(0.1)  # very short wait
+        return False
+    except Exception as e:
+        print("[POPUP AUTO CLOSE FAILED]", e)
+        return False
+# def auto_close_invalid_popup(driver, timeout=2):
+#     try:
+#         driver.execute_script("""
+#             const buttons = document.querySelectorAll("div[role='button']");
+#             for (let btn of buttons) {
+#                 if (btn.innerText.trim().toLowerCase() === "ok") {
+#                     btn.click();
+#                     return true;
+#                 }
+#             }
+#             return false;
+#         """)
+#         time.sleep(1)
+#         return True
+#     except Exception as e:
+#         print("[POPUP AUTO CLOSE FAILED]", e)
+#         return False
 
 # ---------------- WhatsApp ----------------
 def send_message_to_contacts(driver, phone, message):
@@ -140,6 +249,7 @@ def send_message_to_contacts(driver, phone, message):
         # Wait for chat input box
         chat_box = WebDriverWait(driver, 40).until(
             EC.presence_of_element_located(
+                # (By.XPATH, "//div[@contenteditable='true' and @role='textbox']")
                 (By.XPATH, "//div[@contenteditable='true' and @data-tab='10']")
             )
         )
@@ -173,16 +283,45 @@ def send_message_to_contacts(driver, phone, message):
             return "Sent"
 
         return "Failed"
+        
+    # except Exception as e:
+    # # If browser/session died, exit cleanly
+    #     if not is_driver_alive(driver):
+    #         print("[SESSION LOST] Browser closed or disconnected")
+    #         return "Failed"
 
+    #     try:
+    #         page = driver.page_source.lower()
+    #         if "phone number shared via url is invalid" in page or "is not on whatsapp" in page:
+    #             auto_close_invalid_popup(driver)
+    #             return "Invalid"
+    #     except:
+    #         pass
+
+    #     print(f"[ERROR] {phone}: {e}")
+    #     return "Failed"
+    
     except Exception as e:
-        # Invalid number check (AFTER failure)
-        if "phone number shared via url is invalid" in driver.page_source.lower():
-            return "Invalid"
-        if "is not on whatsapp" in driver.page_source.lower():
+        page = driver.page_source.lower()
+
+        if "phone number shared via url is invalid" in page or "is not on whatsapp" in page:
+            auto_close_invalid_popup(driver)
             return "Invalid"
 
         print(f"[ERROR] {phone}: {e}")
         return "Failed"
+    
+    # except Exception as e:
+    #     # Invalid number check (AFTER failure)
+    #     if "phone number shared via url is invalid" in driver.page_source.lower():
+    #         auto_close_invalid_popup(driver)
+    #         return "Invalid"
+    #     if "is not on whatsapp" in driver.page_source.lower():
+    #         auto_close_invalid_popup(driver)
+    #         return "Invalid"
+
+    #     print(f"[ERROR] {phone}: {e}")
+    #     return "Failed"
 # def send_message_to_contacts(driver, phone, encoded_message):
 #     url = f"https://web.whatsapp.com/send?phone={phone}"
 #     driver.get(url)
@@ -272,7 +411,7 @@ class WhatsAppModernApp(ctk.CTk):
         self,
         text="WhatsApp Bulk Messaging App",
         font=("Poppins", 28, "bold"),
-        text_color=TEXT_MAIN
+        text_color='white'
     )
         header.pack(pady=12)
         
@@ -284,24 +423,47 @@ class WhatsAppModernApp(ctk.CTk):
         border_color=GLASS_BORDER,
         border_width=1,
         corner_radius=18
-    )
-        file_frame.pack(pady=10, padx=20, fill="x")
+        )
+        file_frame.pack(pady=6, padx=20, fill="x")
+
+        # -------- Country Code Selector --------
+        country_frame = ctk.CTkFrame(self,
+        fg_color=GLASS_CARD,
+        border_color=GLASS_BORDER,
+        border_width=1,
+        corner_radius=18)
+        country_frame.pack(pady=6, padx=20, fill="x")
+
+        ctk.CTkLabel(
+            country_frame,
+            text="Select Country Code:",
+            font=("Poppins", 14)
+        ).pack(pady=4)
+
+        self.country_var = ctk.StringVar(value="Pakistan (+92)")
+
+        self.country_dropdown = ctk.CTkOptionMenu(
+            country_frame,
+            values=list(COUNTRY_CODES.keys()),
+            variable=self.country_var
+        )
+        self.country_dropdown.pack(pady=6)
        
         ctk.CTkLabel(file_frame, text="Choose Excel File:", font=("Poppins", 14)).pack(pady=5)
         choose_button = ctk.CTkButton(
             file_frame,
             text="Browse File",
-            fg_color=PRIMARY,
-            hover_color=PRIMARY_HOVER,
+            fg_color=PRIMARY_HOVER,
+            hover_color=PRIMARY,
             text_color="white",
             corner_radius=16,
-            width=200,
+            width=180,
             command=self.choose_file
         )
-        choose_button.pack(pady=5)
+        choose_button.pack(pady=2)
         
         self.file_label = ctk.CTkLabel(file_frame, text="No file selected", text_color="gray80", font=("Poppins", 12))
-        self.file_label.pack(pady=5)
+        self.file_label.pack(pady=2)
 
         # Message box
         msg_frame = ctk.CTkFrame(
@@ -311,12 +473,12 @@ class WhatsAppModernApp(ctk.CTk):
             border_width=1,
             corner_radius=18
         )
-        msg_frame.pack(pady=10, padx=20, fill="both")
+        msg_frame.pack(pady=8, padx=20, fill="both")
      
-        ctk.CTkLabel(msg_frame, text="Message Template:", font=("Poppins", 14)).pack(pady=5)
+        ctk.CTkLabel(msg_frame, text="Message Template:", font=("Poppins", 14)).pack(pady=3)
         self.message_box = ctk.CTkTextbox(
                 msg_frame,
-                height=80,
+                height=70,
                 width=300,
                 corner_radius=16,
                 fg_color="#f9fafb",
@@ -325,7 +487,7 @@ class WhatsAppModernApp(ctk.CTk):
                 border_width=1
             )
         self.message_box.insert("1.0", "Assalamualaikum,\nThis is an automated message.")
-        self.message_box.pack(pady=10)
+        self.message_box.pack(pady=4)
 
          # -------- Status Filter --------
         filter_frame = ctk.CTkFrame(
@@ -335,7 +497,7 @@ class WhatsAppModernApp(ctk.CTk):
             border_width=1,
             corner_radius=18
         )
-        filter_frame.pack(pady=10, padx=20, fill="x")
+        filter_frame.pack(pady=6, padx=20, fill="x")
 
         self.only_applied_var = ctk.BooleanVar(value=True)
 
@@ -344,11 +506,11 @@ class WhatsAppModernApp(ctk.CTk):
             text="Send messages only to contacts with status = 'Applied'",
             variable=self.only_applied_var,
             text_color=TEXT_MAIN,
-            fg_color=PRIMARY,
-            hover_color=PRIMARY_HOVER
+            fg_color=PRIMARY_HOVER,
+            hover_color=PRIMARY
         )
 
-        self.only_applied_checkbox.pack(pady=10, padx=10, anchor="w")
+        self.only_applied_checkbox.pack(pady=6, padx=10, anchor="w")
 
 
         # Buttons
@@ -356,28 +518,28 @@ class WhatsAppModernApp(ctk.CTk):
         send_button = ctk.CTkButton(
             self,
             text="Start Sending",
-            fg_color=PRIMARY,
-            hover_color=PRIMARY_HOVER,
+            fg_color=PRIMARY_HOVER,
+            hover_color=PRIMARY,
             text_color="white",
             font=("Poppins", 16, "bold"),
-            height=42,
+            height=38,
             corner_radius=18,
             command=self.start_sending_thread
         )
-        send_button.pack(pady=10)
+        send_button.pack(pady=2)
         ##-------View Btn------##
         view_button = ctk.CTkButton(
             self,
             text="View Contacts & Status",
-            fg_color=PRIMARY,
-            hover_color=PRIMARY_HOVER,
+            fg_color=PRIMARY_HOVER,
+            hover_color=PRIMARY,
             text_color="white",
             font=("Poppins", 16, "bold"),
-            height=42,
+            height=38,
             corner_radius=18,
             command=self.show_contacts
         )
-        view_button.pack(pady=10)
+        view_button.pack(pady=2)
        
         log_frame = ctk.CTkFrame(
             self,
@@ -386,11 +548,11 @@ class WhatsAppModernApp(ctk.CTk):
             border_width=1,
             corner_radius=18
         )
-        log_frame.pack(pady=8, padx=20, fill="x")
+        log_frame.pack(pady=2, padx=20, fill="x")
         ctk.CTkLabel(log_frame, text="Log Output:", font=("Poppins", 14)).pack(pady=1)
         self.log_window = ctk.CTkTextbox(
             log_frame,
-            height=600,
+            height=120,
             width=700,
             corner_radius=13,
             fg_color="#f9fafb",
@@ -398,7 +560,13 @@ class WhatsAppModernApp(ctk.CTk):
             border_color=GLASS_BORDER,
             border_width=1
         )
-        self.log_window.pack(padx=10, pady=1)
+        self.log_window.pack(padx=3, pady=1)
+
+        # self.country_code = COUNTRY_CODES[self.country_var.get()]
+   
+    def get_country_code(self):
+        return COUNTRY_CODES.get(self.country_var.get(), "")
+
 
     def find_column(self, df, possible_names):
         """
@@ -479,8 +647,14 @@ class WhatsAppModernApp(ctk.CTk):
             df = df[df[status_col].astype(str).str.strip().str.lower() == "applied"].reset_index(drop=True)
 
         # Clean and normalize contacts
-        df[contacts_col] = df[contacts_col].apply(clean_phone).apply(normalize_contacts)
-        df = df[df[contacts_col].str.len() == 12].reset_index(drop=True)
+        selected_country_code = self.get_country_code()
+
+        df[contacts_col] = df[contacts_col].apply(
+            lambda x: normalize_contacts(clean_phone(x), selected_country_code)
+        )
+        # df[contacts_col] = df[contacts_col].apply(clean_phone).apply(normalize_contacts)
+        # df = df[df[contacts_col].str.len() == 12].reset_index(drop=True)
+        df = df[df[contacts_col].str.len() >= 10].reset_index(drop=True)
         if df.empty:
             self.log("❌ No valid phone numbers after cleaning.")
             return
